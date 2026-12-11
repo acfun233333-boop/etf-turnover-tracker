@@ -1,0 +1,49 @@
+name: Update ETF Tracker Data
+
+on:
+  schedule:
+    # 北京时间 周一至周五 09:15 (UTC 01:15) — 开盘前同步 T-1 官方份额
+    - cron: '15 1 * * 1-5'
+    # 北京时间 周一至周五 15:30 (UTC 07:30) — 收盘后更新全天成交、20日均额与尾盘占比
+    - cron: '30 7 * * 1-5'
+    # 北京时间 周一至周五 21:00 (UTC 13:00) — 晚间同步当日官方份额披露
+    - cron: '0 13 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-etf-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run incremental data updater
+        run: python update_data.py
+
+      - name: Commit and push updated data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/shares_history.json data/snapshot.json data/snapshot.js
+          if git diff --cached --quiet; then
+            echo "No data changes to commit."
+            exit 0
+          fi
+          TS=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M CST')
+          git commit -m "chore(data): auto-update ETF snapshot ($TS)"
+          git push
